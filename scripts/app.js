@@ -11,8 +11,13 @@ let doughnutChart = null;
 let currentChartType = 'bar';
 
 // ── 날짜 유틸리티 ─────────────────────────────────────
+// toISOString()은 UTC 기준이라 한국(UTC+9)에서 자정~오전 8:59 사이에
+// 전날 날짜를 반환하는 버그가 있음. 로컬 시간 기준으로 직접 조합한다.
 function toDateStr(d) {
-  return d.toISOString().slice(0, 10); // 'YYYY-MM-DD'
+  const y = d.getFullYear();                          // 로컬 연도
+  const m = String(d.getMonth() + 1).padStart(2, '0'); // 로컬 월 (0-indexed → +1)
+  const day = String(d.getDate()).padStart(2, '0');   // 로컬 일
+  return `${y}-${m}-${day}`; // 'YYYY-MM-DD'
 }
 
 function getRangeFromPreset(preset) {
@@ -39,10 +44,12 @@ function getMonthRange(yearMonth) {
   return { start, end };
 }
 
+// getMonthStr도 동일한 이유로 로컬 시간 기준으로 'YYYY-MM' 문자열을 반환한다.
+// monthOffset: 0이면 이번 달, -1이면 전달
 function getMonthStr(monthOffset = 0) {
   const d = new Date();
-  d.setMonth(d.getMonth() + monthOffset);
-  return d.toISOString().slice(0, 7); // 'YYYY-MM'
+  d.setMonth(d.getMonth() + monthOffset); // 월 오프셋 적용
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; // 'YYYY-MM'
 }
 
 function getCurrentRange() {
@@ -53,6 +60,17 @@ function getCurrentRange() {
     return s && e ? { start: s, end: e } : getRangeFromPreset('1m');
   }
   return getRangeFromPreset(activeBtn.dataset.range);
+}
+
+// ── 문자열 이스케이프 (XSS 방어) ──────────────────────
+// DB에서 가져온 텍스트를 innerHTML에 그대로 넣으면 악성 스크립트가 실행될 수 있다.
+// 특수 문자를 HTML 엔티티로 변환해서 태그가 실행되지 않도록 막는다.
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')   // & → &amp;  (가장 먼저 처리해야 이중 치환 방지)
+    .replace(/</g, '&lt;')    // < → &lt;   (태그 시작 문자 무력화)
+    .replace(/>/g, '&gt;')    // > → &gt;   (태그 종료 문자 무력화)
+    .replace(/"/g, '&quot;'); // " → &quot; (속성값 내 따옴표 무력화)
 }
 
 // ── 숫자 포맷 ─────────────────────────────────────────
@@ -135,8 +153,9 @@ function renderTable(data) {
       ? ((usedByDept[dept] / allocByDept[dept]) * 100).toFixed(1)
       : 0;
     const highUsage = parseFloat(rate) >= 80;
+    // dept는 DB에서 온 값이므로 escapeHtml로 XSS 공격 방어
     return `<tr class="${highUsage ? 'high-usage' : ''}">
-      <td>${dept}</td>
+      <td>${escapeHtml(dept)}</td>
       <td>${fmt(usedByDept[dept])}</td>
       <td>${rate}%</td>
       <td>₩${fmt(costByDept[dept])}</td>
